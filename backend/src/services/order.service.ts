@@ -107,45 +107,47 @@ export async function getOrderById(id: string) {
   return toOrderDetails(order);
 }
 
+ 
 export async function createOrder(input: CreateOrderInput) {
-
-  let customerId: string;
-
-  if (input.customer.id) {
-    const existing = await prisma.customer.findUnique({
-      where: { id: input.customer.id },
-    });
-    if (!existing) {
-      throw ApiError.fromCode("RESOURCE_NOT_FOUND", "Customer does not exist");
+  const order = await prisma.$transaction(async (tx) => {
+    let customerId: string;
+ 
+    if (input.customer.id) {
+      const existing = await tx.customer.findUnique({
+        where: { id: input.customer.id },
+      });
+      if (!existing) {
+        throw ApiError.fromCode("RESOURCE_NOT_FOUND", "Customer does not exist");
+      }
+      customerId = existing.id;
+    } else {
+      const newCustomer = await tx.customer.create({
+        data: {
+          name: input.customer.name,
+          email: input.customer.email,
+          phone: input.customer.phone,
+        },
+      });
+      customerId = newCustomer.id;
     }
-    customerId = existing.id;
-  } else {
-    const newCustomer = await prisma.customer.create({
+ 
+    return tx.order.create({
       data: {
-        name: input.customer.name,
-        email: input.customer.email,
-        phone: input.customer.phone,
+        orderNumber: generateOrderNumber(),
+        customerId,
+        status: "CONFIRMED",
+        items: {
+          create: input.items.map((item) => ({
+            itemName: item.itemName,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+          })),
+        },
       },
+      include: orderInclude,
     });
-    customerId = newCustomer.id;
-  }
-
-  const order = await prisma.order.create({
-    data: {
-      orderNumber: generateOrderNumber(),
-      customerId,
-      status: "CONFIRMED",
-      items: {
-        create: input.items.map((item) => ({
-          itemName: item.itemName,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-        })),
-      },
-    },
-    include: orderInclude,
   });
-
+ 
   return toOrderDetails(order);
 }
 
